@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lua Playground · WASM</title>
+<style>
+  :root {
+    --bg: #1e1e2e;
+    --panel: #28283a;
+    --panel2: #31314a;
+    --fg: #cdd6f4;
+    --muted: #7f849c;
+    --accent: #89b4fa;
+    --ok: #a6e3a1;
+    --err: #f38ba8;
+    --border: #45475a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
+  header .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #runBtn {
+    margin-left: auto;
+    background: var(--accent); color: #1e1e2e;
+    border: none; border-radius: 8px;
+    padding: 9px 22px; font-size: 14px; font-weight: 600;
+    cursor: pointer; flex-shrink: 0; min-height: 40px;
+  }
+  #runBtn:disabled { opacity: .5; cursor: wait; }
+  #benchBtn {
+    background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 14px; font-size: 13px; cursor: pointer; flex-shrink: 0; min-height: 40px;
+  }
+  /* ── 性能面板 ── */
+  #statsToggle { display: none; }
+  #stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 6px;
+    padding: 8px 14px;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-width: 0;
+  }
+  .stat .k { font-size: 11px; color: var(--muted); display: block; }
+  .stat .v { font-size: 14px; font-weight: 600; font-family: Consolas, monospace; word-break: break-all; }
+
+  /* ── 移动端标签页 ── */
+  #mobileTabs { display: none; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .pane + .pane { border-left: 1px solid var(--border); }
+  .pane-title {
+    padding: 7px 14px; font-size: 12px; color: var(--muted);
+    background: var(--panel2); border-bottom: 1px solid var(--border);
+    text-transform: uppercase; letter-spacing: .05em; flex-shrink: 0;
+  }
+  #editorWrap { position: relative; flex: 1; overflow: hidden; }
+  #lineNo {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 46px;
+    padding: 12px 6px 12px 10px; overflow: hidden;
+    background: var(--panel2); color: var(--muted);
+    font-family: Consolas, "Courier New", monospace; font-size: 13px;
+    line-height: 1.6; text-align: right; user-select: none;
+  }
+  #code {
+    position: absolute; left: 46px; right: 0; top: 0; bottom: 0;
+    width: calc(100% - 46px); height: 100%;
+    padding: 12px 12px; border: none; outline: none; resize: none;
+    background: var(--bg); color: var(--fg);
+    font-family: Consolas, "Courier New", monospace; font-size: 13px;
+    line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto;
+  }
+  #output {
+    flex: 1; overflow: auto; -webkit-overflow-scrolling: touch;
+    padding: 12px 14px;
+    font-family: Consolas, "Courier New", monospace; font-size: 13px;
+    line-height: 1.6; white-space: pre-wrap; word-break: break-all;
+  }
+  #canvasWrap {
+    flex-shrink: 0; padding: 8px 14px 0;
+    background: var(--panel2);
+  }
+  #luaCanvas {
+    display: block; width: 100%; max-width: 640px;
+    background: #fff; border-radius: 6px; border: 1px solid var(--border);
+    image-rendering: pixelated;
+  }
+  #output .err { color: var(--err); }
+  #output .muted { color: var(--muted); }
+  #output .ok { color: var(--ok); }
+  footer {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 14px; font-size: 12px; color: var(--muted);
+    background: var(--panel); border-top: 1px solid var(--border); flex-shrink: 0;
+  }
+  #status { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #f9e2af; display: inline-block; flex-shrink: 0; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+
+  /* ── 手机适配 ── */
+  @media (max-width: 768px) {
+    body { height: 100dvh; }
+    header { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+    header h1 { font-size: 14px; }
+    header .sub { display: none; }
+    #runBtn { padding: 10px 18px; font-size: 15px; min-height: 44px; }
+    #benchBtn { padding: 10px 10px; font-size: 12px; min-height: 44px; }
+
+    /* 性能面板折叠为一行，默认收起 */
+    #statsToggle {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; cursor: pointer; user-select: none;
+      background: var(--panel2); border-bottom: 1px solid var(--border);
+      font-size: 13px; color: var(--muted); flex-shrink: 0;
+    }
+    #statsToggle .arrow { font-size: 11px; }
+    #stats { display: none; grid-template-columns: repeat(2, 1fr); gap: 5px; padding: 6px 10px; }
+    #stats.open { display: grid; }
+    .stat { padding: 5px 8px; }
+    .stat .v { font-size: 13px; }
+
+    /* 代码/输出标签页 */
+    #mobileTabs {
+      display: flex; flex-shrink: 0;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    #mobileTabs button {
+      flex: 1; padding: 10px 0; border: none; background: transparent;
+      color: var(--muted); font-size: 14px; cursor: pointer; min-height: 44px;
+    }
+    #mobileTabs button.active { color: var(--accent); font-weight: 600; border-bottom: 2px solid var(--accent); }
+    .pane.hidden { display: none; }
+
+    main { flex-direction: column; }
+    .pane + .pane { border-left: none; border-top: 1px solid var(--border); }
+    #editorWrap { flex: 1; height: auto; }
+    #output { height: auto; flex: 1; }
+    #canvasWrap { padding: 6px 10px 0; }
+    #code { font-size: 15px; line-height: 1.5; }
+    #lineNo { font-size: 15px; line-height: 1.5; }
+    footer { padding: 6px 10px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lua Playground</h1>
+  <span class="sub">omniLua 纯 Rust Lua 5.4 · WASM</span>
+  <button id="benchBtn" disabled>基准</button>
+  <button id="runBtn" disabled>运行</button>
+</header>
+
+<div id="statsToggle"><span>性能参数</span><span class="arrow">▾</span></div>
+<div id="stats">
+  <div class="stat"><span class="k">引擎</span><span class="v" id="st-engine">加载中…</span></div>
+  <div class="stat"><span class="k">运行耗时</span><span class="v" id="st-time">-</span></div>
+  <div class="stat"><span class="k">运行速度</span><span class="v" id="st-speed">-</span></div>
+  <div class="stat"><span class="k">WASM 内存(总)</span><span class="v" id="st-mem-total">-</span></div>
+  <div class="stat"><span class="k">动态占用</span><span class="v" id="st-mem-used">-</span></div>
+  <div class="stat"><span class="k">代码</span><span class="v" id="st-code">-</span></div>
+  <div class="stat"><span class="k">WASM 体积</span><span class="v" id="st-size">-</span></div>
+  <div class="stat"><span class="k">基准测试</span><span class="v" id="st-bench">-</span></div>
+</div>
+
+<div id="mobileTabs">
+  <button data-pane="code" class="active">代码</button>
+  <button data-pane="output">输出</button>
+</div>
+
+<main>
+  <div class="pane" id="codePane">
+    <div class="pane-title">代码</div>
+    <div id="editorWrap">
+      <div id="lineNo">1</div>
+      <textarea id="code" spellcheck="false" placeholder="-- 在这里编写 Lua 代码…"></textarea>
+    </div>
+  </div>
+  <div class="pane" id="outputPane">
+    <div class="pane-title">输出</div>
+    <div id="canvasWrap"><canvas id="luaCanvas" width="320" height="200"></canvas></div>
+    <div id="output"><span class="muted">-- 运行结果将显示在这里 --</span></div>
+  </div>
+</main>
+
+<footer>
+  <span class="dot" id="dot"></span>
+  <span id="status">正在加载 wasm…</span>
+</footer>
+
+<script>
+// ───────── 默认示例（Canvas 绘图） ─────────
+const DEFAULT_CODE = `-- Canvas 基础绘图示例
+-- 画布逻辑尺寸 320x200，可用 canvas.W / canvas.H 获取
+
+print("开始绘图...")
+
+canvas.color("skyblue")
+canvas.clear()              -- 天空
+
+canvas.color("yellow")
+canvas.circle(275, 40, 24)  -- 太阳
+canvas.color("orange")
+canvas.circle(275, 40, 14)  -- 太阳内圈
+
+canvas.color("green")
+canvas.rect(0, 150, 320, 50) -- 草地
+
+-- 房子
+canvas.color("brown")
+canvas.rect(105, 95, 110, 70)  -- 房身
+canvas.color("darkred")
+canvas.line(100, 95, 160, 50)  -- 屋顶（左）
+canvas.line(160, 50, 220, 95)  -- 屋顶（右）
+canvas.line(220, 95, 100, 95)  -- 屋顶（底）
+canvas.color("white")
+canvas.rect(130, 120, 30, 45)  -- 门
+canvas.color("deepskyblue")
+canvas.rect(160, 115, 25, 20)  -- 窗户
+canvas.rect(110, 115, 25, 20)
+
+-- 树
+canvas.color("saddlebrown")
+canvas.rect(30, 120, 12, 30)
+canvas.color("forestgreen")
+canvas.circle(36, 105, 22)
+
+-- 文字
+canvas.color("black")
+canvas.text(10, 185, "Hello Canvas!")
+
+print("绘图完成")
+`;
+
+// ───────── Canvas 绘图指令解析与执行 ─────────
+const canvasEl = document.getElementById("luaCanvas");
+const canvasCtx = canvasEl.getContext("2d");
+const CW = 320, CH = 200;
+let penColor = "#000000";
+let penWidth = 2;
+
+function resetCanvas() {
+  canvasCtx.clearRect(0, 0, CW, CH);
+  canvasCtx.fillStyle = "#ffffff";
+  canvasCtx.fillRect(0, 0, CW, CH);
+  penColor = "#000000";
+  penWidth = 2;
+}
+
+function drawCmd(cmd) {
+  const idx = cmd.indexOf(":");
+  const op = idx === -1 ? cmd : cmd.slice(0, idx);
+  const args = idx === -1 ? "" : cmd.slice(idx + 1);
+  const nums = (args || "").split(",").map(Number);
+  switch (op) {
+    case "cls":
+      canvasCtx.fillStyle = penColor;
+      canvasCtx.fillRect(0, 0, CW, CH);
+      break;
+    case "color":
+      penColor = args || "#000000";
+      break;
+    case "width":
+      penWidth = nums[0] || 2;
+      break;
+    case "rect":
+      canvasCtx.fillStyle = penColor;
+      canvasCtx.fillRect(nums[0], nums[1], nums[2], nums[3]);
+      break;
+    case "stroke":
+      canvasCtx.strokeStyle = penColor;
+      canvasCtx.lineWidth = penWidth;
+      canvasCtx.strokeRect(nums[0], nums[1], nums[2], nums[3]);
+      break;
+    case "line":
+      canvasCtx.strokeStyle = penColor;
+      canvasCtx.lineWidth = penWidth;
+      canvasCtx.beginPath();
+      canvasCtx.moveTo(nums[0], nums[1]);
+      canvasCtx.lineTo(nums[2], nums[3]);
+      canvasCtx.stroke();
+      break;
+    case "circle":
+      canvasCtx.fillStyle = penColor;
+      canvasCtx.beginPath();
+      canvasCtx.arc(nums[0], nums[1], nums[2], 0, Math.PI * 2);
+      canvasCtx.fill();
+      break;
+    case "text":
+      canvasCtx.fillStyle = penColor;
+      canvasCtx.font = "12px Consolas, sans-serif";
+      canvasCtx.fillText(args.slice(args.indexOf(",") + 1), nums[0], nums[1]);
+      break;
+  }
+}
+
+function processOutput(raw) {
+  const lines = raw.split("\n");
+  let text = "";
+  for (const line of lines) {
+    if (line.startsWith("\x02C\x03")) {
+      drawCmd(line.slice(3));
+    } else {
+      text += line + "\n";
+    }
+  }
+  return text;
+}
+
+// ───────── WASM 加载 ─────────
+let exports = null;
+let wasmSize = 0;
+
+async function loadWasm() {
+  const resp = await fetch("lua_wasm_editor.wasm");
+  if (!resp.ok) throw new Error("无法加载 lua_wasm_editor.wasm (HTTP " + resp.status + ")");
+  const bytes = await resp.arrayBuffer();
+  wasmSize = bytes.byteLength;
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  exports = instance.exports;
+}
+
+// ───────── WASM ABI 辅助 ─────────
+function readStr(ptrAndCap) {
+  const outPtr = Number(ptrAndCap >> 32n);
+  const cap = Number(ptrAndCap & 0xffffffffn);
+  const s = new TextDecoder().decode(new Uint8Array(exports.memory.buffer, outPtr, cap));
+  exports.dealloc_result(outPtr, cap);
+  return s;
+}
+
+function runLua(code) {
+  const bytes = new TextEncoder().encode(code);
+  const ptr = exports.alloc(bytes.length);
+  new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
+  let ret;
+  try {
+    ret = exports.run_lua(ptr, bytes.length);
+  } finally {
+    // 释放输入缓冲，防止动态占用累积
+    exports.dealloc(ptr);
+  }
+  const outPtr = Number(ret >> 32n);
+  const cap = Number(ret & 0xffffffffn);
+  const out = new TextDecoder().decode(new Uint8Array(exports.memory.buffer, outPtr, cap));
+  exports.dealloc_result(outPtr, cap);
+  return out;
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(2) + " MB";
+}
+
+// ───────── UI ─────────
+const codeEl = document.getElementById("code");
+const lineNoEl = document.getElementById("lineNo");
+const outputEl = document.getElementById("output");
+const runBtn = document.getElementById("runBtn");
+const benchBtn = document.getElementById("benchBtn");
+const statusEl = document.getElementById("status");
+const dotEl = document.getElementById("dot");
+const statsEl = document.getElementById("stats");
+const statsToggle = document.getElementById("statsToggle");
+const codePane = document.getElementById("codePane");
+const outputPane = document.getElementById("outputPane");
+
+const stEngine = document.getElementById("st-engine");
+const stTime = document.getElementById("st-time");
+const stSpeed = document.getElementById("st-speed");
+const stMemTotal = document.getElementById("st-mem-total");
+const stMemUsed = document.getElementById("st-mem-used");
+const stCode = document.getElementById("st-code");
+const stSize = document.getElementById("st-size");
+const stBench = document.getElementById("st-bench");
+
+const isMobile = () => window.innerWidth <= 768;
+
+// 性能面板折叠（仅手机生效）
+statsToggle.addEventListener("click", () => {
+  const open = statsEl.classList.toggle("open");
+  statsToggle.querySelector(".arrow").textContent = open ? "▴" : "▾";
+});
+
+// 代码/输出标签切换（仅手机生效）
+function switchPane(name) {
+  document.querySelectorAll("#mobileTabs button").forEach(b => {
+    b.classList.toggle("active", b.dataset.pane === name);
+  });
+  codePane.classList.toggle("hidden", name !== "code");
+  outputPane.classList.toggle("hidden", name !== "output");
+}
+document.querySelectorAll("#mobileTabs button").forEach(btn => {
+  btn.addEventListener("click", () => switchPane(btn.dataset.pane));
+});
+
+function refreshLineNo() {
+  const lines = codeEl.value.split("\n").length;
+  lineNoEl.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+}
+codeEl.addEventListener("input", refreshLineNo);
+codeEl.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const s = codeEl.selectionStart, t = codeEl.selectionEnd;
+    codeEl.value = codeEl.value.slice(0, s) + "  " + codeEl.value.slice(t);
+    codeEl.selectionStart = codeEl.selectionEnd = s + 2;
+    refreshLineNo();
+  }
+});
+
+function printOut(html) {
+  outputEl.innerHTML = html;
+}
+
+let avgMs = 0, avgCount = 0;
+
+function updateStats(ms) {
+  stTime.textContent = ms.toFixed(2) + " ms";
+  stSpeed.textContent = ms > 0 ? (1000 / ms).toFixed(0) + " 次/秒" : "∞";
+  // 平均耗时（最近 20 次，实时滑动）
+  avgMs = avgCount < 20 ? (avgMs * avgCount + ms) / (avgCount + 1) : avgMs * 0.95 + ms * 0.05;
+  avgCount++;
+  stTime.title = "平均 " + avgMs.toFixed(2) + " ms";
+  // WASM 内存：显示"已用 / 总量"，实时反映当前占用
+  const used = Number(exports.mem_used());
+  stMemTotal.textContent = fmtBytes(used) + " / " + fmtBytes(exports.memory.buffer.byteLength);
+  stMemUsed.textContent = fmtBytes(used) + (used > 0 ? "（本次）" : "");
+  const lines = codeEl.value.split("\n").length;
+  stCode.textContent = lines + " 行 / " + codeEl.value.length + " 字符";
+  stSize.textContent = fmtBytes(wasmSize);
+}
+
+function run() {
+  if (!exports) return;
+  runBtn.disabled = true;
+  // 清零计数，使动态占用反映本次运行的实时值（非历史累积）
+  exports.mem_reset();
+  // 重置画布（白底），绘图指令将重新绘制
+  resetCanvas();
+  const t0 = performance.now();
+  let out;
+  try {
+    out = runLua(codeEl.value);
+    dotEl.className = "dot ok";
+  } catch (e) {
+    out = "WASM 调用失败: " + e.message + "\n";
+    dotEl.className = "dot err";
+  }
+  const ms = performance.now() - t0;
+  // 分离绘图指令与文本输出，执行绘图
+  const text = processOutput(out);
+  const html = text
+    ? text.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])).replace(/\n/g, "<br>")
+    : '<span class="muted">(无输出)</span>';
+  printOut(html);
+  updateStats(ms);
+  statusEl.textContent = "运行耗时 " + ms.toFixed(1) + " ms";
+  runBtn.disabled = false;
+  // 手机上运行后自动切到输出页，方便看结果
+  if (isMobile()) switchPane("output");
+}
+
+// ───────── 基准测试 ─────────
+const BENCH_CODE = `local function fib(n)
+  if n < 2 then return n end
+  return fib(n - 1) + fib(n - 2)
+end
+local s = 0
+for i = 1, 100 do
+  s = s + fib(22)
+end
+`;
+
+function bench() {
+  if (!exports) return;
+  benchBtn.disabled = true;
+  stBench.textContent = "运行中…";
+  setTimeout(() => {
+    try {
+      const t0 = performance.now();
+      runLua(BENCH_CODE);
+      const ms = performance.now() - t0;
+      stBench.textContent = "100×fib(22) = " + ms.toFixed(1) + " ms";
+      statusEl.textContent = "基准: 100×fib(22) " + ms.toFixed(1) + " ms";
+      dotEl.className = "dot ok";
+    } catch (e) {
+      stBench.textContent = "失败";
+      statusEl.textContent = "基准失败: " + e.message;
+      dotEl.className = "dot err";
+    }
+    benchBtn.disabled = false;
+  }, 30);
+}
+
+runBtn.addEventListener("click", run);
+benchBtn.addEventListener("click", bench);
+
+// ───────── 启动 ─────────
+(async () => {
+  codeEl.value = DEFAULT_CODE;
+  refreshLineNo();
+  try {
+    await loadWasm();
+    resetCanvas();
+    stEngine.textContent = readStr(exports.lua_info());
+    stSize.textContent = fmtBytes(wasmSize);
+    const used0 = Number(exports.mem_used());
+    stMemUsed.textContent = fmtBytes(used0);
+    stMemTotal.textContent = fmtBytes(used0) + " / " + fmtBytes(exports.memory.buffer.byteLength);
+    statusEl.textContent = "wasm 已就绪 · Lua 5.4 (omniLua)";
+    dotEl.className = "dot ok";
+    runBtn.disabled = false;
+    benchBtn.disabled = false;
+    if (!isMobile()) run(); // 桌面自动跑一次示例；手机交给用户操作
+  } catch (e) {
+    statusEl.textContent = "加载失败: " + e.message;
+    dotEl.className = "dot err";
+    printOut('<span class="err">加载 wasm 失败：' + e.message + "</span><br><span class=\"muted\">请通过本地 HTTP 服务访问本页面（不能直接双击打开）。</span>");
+  }
+})();
+</script>
+</body>
+</html>
