@@ -2,6 +2,8 @@
 
 浏览器内运行的 Lua 学习编辑器：纯 Rust Lua 5.4 解释器（[omniLua](https://crates.io/crates/omnilua)）编译为 WASM，无需任何后端，纯前端运行。
 
+在线体验：**[https://ongiian.github.io/lua-wasm-editor/](https://ongiian.github.io/lua-wasm-editor/)**
+
 ## 快速开始
 
 ```powershell

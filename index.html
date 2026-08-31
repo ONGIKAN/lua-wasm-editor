@@ -48,6 +48,14 @@
     border: 1px solid var(--border); border-radius: 8px;
     padding: 9px 14px; font-size: 13px; cursor: pointer; flex-shrink: 0; min-height: 40px;
   }
+  #ghLink {
+    color: var(--fg); text-decoration: none;
+    background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 12px; font-size: 12px;
+    flex-shrink: 0; white-space: nowrap;
+  }
+  #ghLink:hover { color: var(--accent); border-color: var(--accent); }
   /* ── 性能面板 ── */
   #statsToggle { display: none; }
   #stats {
@@ -173,6 +181,7 @@
 <header>
   <h1>Lua Playground</h1>
   <span class="sub">omniLua 纯 Rust Lua 5.4 · WASM</span>
+  <a id="ghLink" href="https://github.com/ONGIIAN/lua-wasm-editor" target="_blank" rel="noopener" title="查看 GitHub 项目">GitHub</a>
   <button id="benchBtn" disabled>基准</button>
   <button id="runBtn" disabled>运行</button>
 </header>
